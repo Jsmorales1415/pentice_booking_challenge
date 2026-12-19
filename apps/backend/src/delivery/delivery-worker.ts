@@ -12,6 +12,7 @@ export interface DeliveryWorkerConfig extends BackoffConfig {
 export class DeliveryWorker {
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private readonly inFlight = new Set<string>();
+  private readonly wakeRequested = new Set<string>();
   private stopped = false;
   private unsubscribeGuestOnline?: () => void;
 
@@ -47,6 +48,7 @@ export class DeliveryWorker {
       clearTimeout(timer);
     }
     this.timers.clear();
+    this.wakeRequested.clear();
 
     await this.store.flush();
   }
@@ -130,14 +132,17 @@ export class DeliveryWorker {
 
     const all = await this.store.listDeliveries();
     for (const delivery of all) {
-      if (
-        delivery.guest === guest &&
-        delivery.status === 'PENDING' &&
-        !this.inFlight.has(delivery.deliveryId)
-      ) {
-        this.clearTimer(delivery.deliveryId);
-        this.schedule(delivery.deliveryId, 0);
+      if (delivery.guest !== guest || delivery.status === 'DELIVERED') {
+        continue;
       }
+
+      if (this.inFlight.has(delivery.deliveryId)) {
+        this.wakeRequested.add(delivery.deliveryId);
+        continue;
+      }
+
+      this.clearTimer(delivery.deliveryId);
+      this.schedule(delivery.deliveryId, 0);
     }
   }
 
@@ -212,10 +217,12 @@ export class DeliveryWorker {
       };
 
       if (result.acked) {
+        let transitioned = false;
         const delivered = await this.store.updateDelivery(deliveryId, (current) => {
           if (current.status === 'DELIVERED') {
             return current;
           }
+          transitioned = true;
           return {
             ...current,
             status: 'DELIVERED',
@@ -226,7 +233,7 @@ export class DeliveryWorker {
           };
         });
 
-        if (delivered) {
+        if (delivered && transitioned) {
           this.eventBus.emit('delivery.delivered', {
             deliveryId: delivered.deliveryId,
             reservationId: delivered.reservationId,
@@ -282,7 +289,8 @@ export class DeliveryWorker {
       }
 
       if (!this.stopped) {
-        this.schedule(deliveryId, delayMs);
+        const shouldWakeImmediately = this.wakeRequested.delete(deliveryId);
+        this.schedule(deliveryId, shouldWakeImmediately ? 0 : delayMs);
       }
     } finally {
       this.inFlight.delete(deliveryId);

@@ -82,11 +82,19 @@ export class MemoryBookingStore implements BookingStore {
 
       const confirmationCode = this.allocateUniqueCode();
       const now = new Date().toISOString();
+      const {
+        reservationId,
+        guest,
+        confirmationCode: _ignoredCode,
+        createdAt: _ignoredCreatedAt,
+        ...extraFields
+      } = input;
 
       const booking: BookingRecord = {
+        ...extraFields,
         confirmationCode,
-        reservationId: input.reservationId,
-        guest: input.guest,
+        reservationId,
+        guest,
         createdAt: now,
       };
 

@@ -31,7 +31,12 @@ describe('Core Booking API & Swagger routes', () => {
 
     const postRes = await request(runtime.app)
       .post('/bookings')
-      .send({ reservationId: 'R123', guest: 'ana@example.com' })
+      .send({
+        reservationId: 'R123',
+        guest: 'ana@example.com',
+        hotel: 'Pentice Grand',
+        nights: 3,
+      })
       .expect(202);
 
     expect(postRes.body).toMatchObject({
@@ -54,7 +59,7 @@ describe('Core Booking API & Swagger routes', () => {
     expect(deliveredItem.confirmationCode).toMatch(/^[a-z0-9]{5}$/);
     expect(deliveredItem.reservationId).toBe('R123');
 
-    // Resolve using UPPERCASE code to verify case-insensitive lookup
+    // Resolve using UPPERCASE code to verify case-insensitive lookup & preserved booking details
     const upperCode = deliveredItem.confirmationCode.toUpperCase();
     const getRes = await request(runtime.app).get(`/${upperCode}`).expect(200);
 
@@ -62,6 +67,8 @@ describe('Core Booking API & Swagger routes', () => {
       confirmationCode: deliveredItem.confirmationCode,
       reservationId: 'R123',
       guest: 'ana@example.com',
+      hotel: 'Pentice Grand',
+      nights: 3,
     });
   });
 

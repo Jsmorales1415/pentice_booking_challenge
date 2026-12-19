@@ -3,11 +3,13 @@ export interface BookingRecord {
   reservationId: string;
   guest: string;
   createdAt: string;
+  [key: string]: unknown;
 }
 
 export interface CreateBookingRequest {
   reservationId: string;
   guest: string;
+  [key: string]: unknown;
 }
 
 /**

@@ -388,6 +388,7 @@ export function buildOpenApiSpec(port: number) {
         CreateBookingRequest: {
           type: 'object',
           required: ['reservationId', 'guest'],
+          additionalProperties: true,
           properties: {
             reservationId: { type: 'string', example: 'R123' },
             guest: { type: 'string', example: 'ana@example.com' },
@@ -409,6 +410,7 @@ export function buildOpenApiSpec(port: number) {
         },
         BookingRecord: {
           type: 'object',
+          additionalProperties: true,
           properties: {
             confirmationCode: { type: 'string', example: 'a2b34' },
             reservationId: { type: 'string', example: 'R123' },
