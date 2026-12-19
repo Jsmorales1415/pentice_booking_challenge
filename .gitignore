@@ -20,3 +20,4 @@ npm-debug.log*
 
 # Personal walkthrough & special-cases prep notes (git-ignored)
 WALKTHROUGH_NOTES.md
+implementation_plan.md

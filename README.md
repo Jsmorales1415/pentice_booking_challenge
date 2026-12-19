@@ -98,3 +98,50 @@ npm run build
 | `STALLED_AFTER_ATTEMPTS` | `5` | Attempt count that flags `stalled: true` (retries continue) |
 | `DELIVERY_TIMEOUT_MS` | `2500` | Per-attempt delivery timeout (ms) |
 | `DEFAULT_GUEST_LATENCY_MS` | `120` | Default simulated guest device latency (ms) |
+
+
+---
+
+## Architecture Overview
+
+```mermaid
+flowchart TD
+    Client["Caller / Swagger / Vite UI"] -->|"POST /bookings and GET /:code"| API["Express API - port 3000"]
+    API -->|"Atomic Async Read/Write"| Store[("Async File Store - data/store.json")]
+    API -->|"Enqueue Outbox"| Worker["Delivery Worker - Backoff and Single-Flight"]
+    Worker -->|"Read and Update State"| Store
+    Worker -->|"Push Confirmation"| Channel["Simulated Guest Channel"]
+    Channel -->|"Deliver and Deduplicate"| Device["Simulated Guest Device - Online / Offline / Drop-ACK / Manual"]
+    Device -->|"ACK deliveryId"| Worker
+    Worker -->|"Live Events SSE"| UI["Vite Frontend - port 5173"]
+```
+
+### Reliable Delivery & Exactly-Once Sequence (Lost-ACK Scenario)
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant B as Backend API + Outbox
+    participant W as Delivery Worker
+    participant D as Simulated Guest Device
+
+    C->>B: POST /bookings (reservationId R123, guest ana@example.com)
+    B->>B: Generate unique code a2b34 and persist async as PENDING
+    B->>W: Enqueue deliveryId for out-of-band delivery
+    B-->>C: 202 Accepted (deliveryId, status PENDING - no confirmationCode)
+
+    W->>D: Attempt 1 - Deliver deliveryId, code a2b34, reservation R123
+    D->>D: New deliveryId - store and display in inbox (count = 1)
+    D--xW: ACK lost in transit (simulated network drop)
+
+    Note over W: Wait exponential backoff with jitter, then retry
+    W->>D: Attempt 2 - Deliver deliveryId, code a2b34, reservation R123
+    D->>D: Duplicate deliveryId detected - suppress notification (count stays 1)
+    D-->>W: Re-send ACK for deliveryId
+    W->>B: Persist status DELIVERED and stop retries
+
+    C->>B: GET /a2b34
+    B-->>C: 200 OK (confirmationCode a2b34, reservationId R123, guest ana@example.com)
+```
+
+---
