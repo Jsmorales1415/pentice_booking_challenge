@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+*.tsbuildinfo
+
+# Runtime persisted state
+apps/backend/data/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Logs & OS artifacts
+*.log
+npm-debug.log*
+.DS_Store
+
+# Personal walkthrough & special-cases prep notes (git-ignored)
+WALKTHROUGH_NOTES.md

@@ -1,0 +1,26 @@
+{
+  "name": "booking-confirmation-delivery",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pentice Code Challenge — Reliable Booking Confirmation Delivery Monorepo",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run build:shared && concurrently -n backend,frontend -c blue,magenta \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:backend": "npm run dev --workspace=@booking-challenge/backend",
+    "dev:frontend": "npm run dev --workspace=@booking-challenge/frontend",
+    "build": "npm run build:shared && npm run build --workspace=@booking-challenge/backend && npm run build --workspace=@booking-challenge/frontend",
+    "build:shared": "npm run build --workspace=@booking-challenge/shared",
+    "test": "npm run build:shared && npm run test --workspace=@booking-challenge/backend",
+    "typecheck": "npm run build:shared && npm run typecheck --workspace=@booking-challenge/backend && npm run typecheck --workspace=@booking-challenge/frontend"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
