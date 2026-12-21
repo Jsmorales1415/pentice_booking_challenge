@@ -1,5 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import type { GuestDeviceMode, GuestDeviceState } from '@booking-challenge/shared';
+import type {
+  DeliveryChannelType,
+  GuestDeviceMode,
+  GuestDeviceState,
+} from '@booking-challenge/shared';
 import { updateGuestDeviceMode } from '../../api';
 import { GuestDeviceCard } from './GuestDeviceCard';
 
@@ -10,13 +14,23 @@ interface GuestDevicePanelProps {
 }
 
 export function GuestDevicePanel({ devices, onSelectCode, onRefresh }: GuestDevicePanelProps) {
+  const [channelInput, setChannelInput] = useState<DeliveryChannelType>('email');
   const [guestInput, setGuestInput] = useState('ana@example.com');
   const [modeInput, setModeInput] = useState<GuestDeviceMode>('OFFLINE');
+
+  function handleChannelSwitch(next: DeliveryChannelType) {
+    setChannelInput(next);
+    if (next === 'sms' && guestInput.includes('@')) {
+      setGuestInput('+15551234567');
+    } else if (next === 'email' && !guestInput.includes('@')) {
+      setGuestInput('ana@example.com');
+    }
+  }
 
   async function handleRegisterGuest(event: FormEvent) {
     event.preventDefault();
     if (!guestInput.trim()) return;
-    await updateGuestDeviceMode(guestInput.trim(), modeInput);
+    await updateGuestDeviceMode(guestInput.trim(), modeInput, channelInput);
     onRefresh();
   }
 
@@ -26,14 +40,21 @@ export function GuestDevicePanel({ devices, onSelectCode, onRefresh }: GuestDevi
         <h2>Simulated Guest Devices ({devices.length})</h2>
       </div>
       <p className="hint">
-        Pre-configure a guest as <strong>Offline</strong> or <strong>Drop Next ACK</strong> before creating a booking to watch retries and deduplication live.
+        Pre-configure an Email or SMS endpoint as <strong>Offline</strong>, <strong>Drop Next ACK</strong>, or <strong>Manual ACK</strong> before creating or redirecting a booking.
       </p>
 
       <form onSubmit={handleRegisterGuest} className="inline-form">
+        <select
+          value={channelInput}
+          onChange={(e) => handleChannelSwitch(e.target.value as DeliveryChannelType)}
+        >
+          <option value="email">Email</option>
+          <option value="sms">SMS</option>
+        </select>
         <input
           value={guestInput}
           onChange={(e) => setGuestInput(e.target.value)}
-          placeholder="ana@example.com"
+          placeholder={channelInput === 'sms' ? '+15551234567' : 'ana@example.com'}
           required
         />
         <select
@@ -56,7 +77,7 @@ export function GuestDevicePanel({ devices, onSelectCode, onRefresh }: GuestDevi
         ) : (
           devices.map((device) => (
             <GuestDeviceCard
-              key={device.guest}
+              key={`${device.channel}:${device.guest}`}
               device={device}
               onSelectCode={onSelectCode}
               onRefresh={onRefresh}

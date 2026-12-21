@@ -1,12 +1,15 @@
 import crypto from 'node:crypto';
-import type {
-  BookingRecord,
-  CreateBookingRequest,
-  DeliveryRecord,
+import {
+  inferChannelFromContact,
+  normalizeContactTarget,
+  type BookingRecord,
+  type CreateBookingRequest,
+  type DeliveryRecord,
 } from '@booking-challenge/shared';
 import {
   CodeExhaustionError,
   ConflictError,
+  NotFoundError,
   generateConfirmationCode,
   normalizeConfirmationCode,
 } from '../domain/index.js';
@@ -15,6 +18,8 @@ import type {
   BookingStore,
   CreateBookingResult,
   PersistedSnapshot,
+  UpdateContactInput,
+  UpdateContactResult,
 } from './store.interface.js';
 
 const MAX_CODE_GENERATION_ATTEMPTS = 25;
@@ -54,9 +59,19 @@ export class MemoryBookingStore implements BookingStore {
     return this.mutex.runExclusive(async () => {
       await this.simulateLatency();
 
+      const resolvedChannel = input.channel ?? inferChannelFromContact(input.guest);
+      const normalizedGuest = normalizeContactTarget(input.guest, resolvedChannel);
+
       const existingBooking = this.bookingsByReservationId.get(input.reservationId);
       if (existingBooking) {
-        if (existingBooking.guest !== input.guest) {
+        const matchesCurrent =
+          existingBooking.guest === normalizedGuest &&
+          existingBooking.channel === resolvedChannel;
+        const matchesInitial =
+          existingBooking.initialGuest === normalizedGuest &&
+          existingBooking.initialChannel === resolvedChannel;
+
+        if (!matchesCurrent && !matchesInitial) {
           throw new ConflictError(
             `Reservation "${input.reservationId}" is already registered to a different guest`
           );
@@ -84,9 +99,15 @@ export class MemoryBookingStore implements BookingStore {
       const now = new Date().toISOString();
       const {
         reservationId,
-        guest,
+        guest: _rawGuest,
+        channel: _rawChannel,
         confirmationCode: _ignoredCode,
         createdAt: _ignoredCreatedAt,
+        updatedAt: _ignoredUpdatedAt,
+        contactVersion: _ignoredVersion,
+        initialGuest: _ignoredInitialGuest,
+        initialChannel: _ignoredInitialChannel,
+        contactHistory: _ignoredHistory,
         ...extraFields
       } = input;
 
@@ -94,15 +115,24 @@ export class MemoryBookingStore implements BookingStore {
         ...extraFields,
         confirmationCode,
         reservationId,
-        guest,
+        guest: normalizedGuest,
+        channel: resolvedChannel,
+        contactVersion: 1,
+        initialGuest: normalizedGuest,
+        initialChannel: resolvedChannel,
+        contactHistory: [],
         createdAt: now,
+        updatedAt: now,
       };
 
       const delivery: DeliveryRecord = {
         deliveryId: `del_${crypto.randomUUID()}`,
-        reservationId: input.reservationId,
+        reservationId,
         confirmationCode,
-        guest: input.guest,
+        guest: normalizedGuest,
+        channel: resolvedChannel,
+        contactVersion: 1,
+        contactHistory: [],
         status: 'PENDING',
         attempts: [],
         nextRetryAt: null,
@@ -113,9 +143,9 @@ export class MemoryBookingStore implements BookingStore {
       };
 
       this.bookingsByCode.set(confirmationCode, booking);
-      this.bookingsByReservationId.set(input.reservationId, booking);
+      this.bookingsByReservationId.set(reservationId, booking);
       this.deliveriesById.set(delivery.deliveryId, delivery);
-      this.deliveryIdByReservationId.set(input.reservationId, delivery.deliveryId);
+      this.deliveryIdByReservationId.set(reservationId, delivery.deliveryId);
 
       await this.persistLocked();
 
@@ -123,6 +153,83 @@ export class MemoryBookingStore implements BookingStore {
         booking: clone(booking),
         delivery: clone(delivery),
         created: true,
+      };
+    });
+  }
+
+  async updateBookingContact(
+    reservationId: string,
+    input: UpdateContactInput
+  ): Promise<UpdateContactResult> {
+    return this.mutex.runExclusive(async () => {
+      await this.simulateLatency();
+
+      const booking = this.bookingsByReservationId.get(reservationId);
+      if (!booking) {
+        throw new NotFoundError(`No booking found for reservation "${reservationId}"`);
+      }
+
+      const deliveryId = this.deliveryIdByReservationId.get(reservationId);
+      const delivery = deliveryId ? this.deliveriesById.get(deliveryId) : undefined;
+      if (!delivery) {
+        throw new NotFoundError(`Delivery state missing for reservation "${reservationId}"`);
+      }
+
+      if (delivery.status === 'DELIVERED') {
+        throw new ConflictError(
+          `Confirmation for reservation "${reservationId}" has already been acknowledged; contact cannot be redirected`
+        );
+      }
+
+      const normalizedGuest = normalizeContactTarget(input.guest, input.channel);
+      const previousGuest = booking.guest;
+      const previousChannel = booking.channel;
+      const previousContactVersion = booking.contactVersion;
+
+      if (previousGuest === normalizedGuest && previousChannel === input.channel) {
+        return {
+          booking: clone(booking),
+          delivery: clone(delivery),
+          redirected: false,
+          previousGuest,
+          previousChannel,
+          previousContactVersion,
+        };
+      }
+
+      const now = new Date().toISOString();
+      const nextVersion = previousContactVersion + 1;
+      const historyEntry = {
+        channel: previousChannel,
+        guest: previousGuest,
+        contactVersion: previousContactVersion,
+        changedAt: now,
+      };
+
+      booking.guest = normalizedGuest;
+      booking.channel = input.channel;
+      booking.contactVersion = nextVersion;
+      booking.contactHistory = [...booking.contactHistory, historyEntry];
+      booking.updatedAt = now;
+
+      delivery.guest = normalizedGuest;
+      delivery.channel = input.channel;
+      delivery.contactVersion = nextVersion;
+      delivery.contactHistory = [...delivery.contactHistory, historyEntry];
+      delivery.status = 'PENDING';
+      delivery.nextRetryAt = null;
+      delivery.stalled = false;
+      delivery.updatedAt = now;
+
+      await this.persistLocked();
+
+      return {
+        booking: clone(booking),
+        delivery: clone(delivery),
+        redirected: true,
+        previousGuest,
+        previousChannel,
+        previousContactVersion,
       };
     });
   }
@@ -222,23 +329,43 @@ export class MemoryBookingStore implements BookingStore {
 
     for (const booking of snapshot.bookings) {
       const normalized = normalizeConfirmationCode(booking.confirmationCode);
+      const channel = booking.channel ?? inferChannelFromContact(booking.guest);
+      const normalizedGuest = normalizeContactTarget(booking.guest, channel);
       const normalizedBooking: BookingRecord = {
         ...booking,
         confirmationCode: normalized,
+        guest: normalizedGuest,
+        channel,
+        contactVersion: booking.contactVersion ?? 1,
+        initialGuest: booking.initialGuest ?? normalizedGuest,
+        initialChannel: booking.initialChannel ?? channel,
+        contactHistory: booking.contactHistory ?? [],
+        updatedAt: booking.updatedAt ?? booking.createdAt,
       };
       this.bookingsByCode.set(normalized, normalizedBooking);
       this.bookingsByReservationId.set(normalizedBooking.reservationId, normalizedBooking);
     }
 
     for (const delivery of snapshot.deliveries) {
-      this.deliveriesById.set(delivery.deliveryId, delivery);
-      this.deliveryIdByReservationId.set(delivery.reservationId, delivery.deliveryId);
+      const channel = delivery.channel ?? inferChannelFromContact(delivery.guest);
+      const normalizedDelivery: DeliveryRecord = {
+        ...delivery,
+        guest: normalizeContactTarget(delivery.guest, channel),
+        channel,
+        contactVersion: delivery.contactVersion ?? 1,
+        contactHistory: delivery.contactHistory ?? [],
+      };
+      this.deliveriesById.set(normalizedDelivery.deliveryId, normalizedDelivery);
+      this.deliveryIdByReservationId.set(
+        normalizedDelivery.reservationId,
+        normalizedDelivery.deliveryId
+      );
     }
   }
 
   protected buildSnapshot(): PersistedSnapshot {
     return {
-      version: 1,
+      version: 2,
       bookings: Array.from(this.bookingsByCode.values()),
       deliveries: Array.from(this.deliveriesById.values()),
     };

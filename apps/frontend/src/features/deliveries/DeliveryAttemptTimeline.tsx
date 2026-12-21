@@ -14,6 +14,10 @@ export function DeliveryAttemptTimeline({ attempts }: DeliveryAttemptTimelinePro
       {attempts.map((attempt) => (
         <li key={attempt.attemptNumber} className="timeline-item">
           <strong>#{attempt.attemptNumber}</strong>
+          <span className="channel-pill">
+            {attempt.channel.toUpperCase()} v{attempt.contactVersion}
+          </span>
+          <span className="muted">{attempt.guest}</span>
           <span className={`outcome outcome-${attempt.outcome.toLowerCase()}`}>
             {attempt.outcome}
           </span>

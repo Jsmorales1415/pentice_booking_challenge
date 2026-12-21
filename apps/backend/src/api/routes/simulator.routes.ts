@@ -1,5 +1,8 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import { updateGuestDeviceSchema } from '@booking-challenge/shared';
+import {
+  deliveryChannelSchema,
+  updateGuestDeviceSchema,
+} from '@booking-challenge/shared';
 import type { GuestDeviceSimulator } from '../../delivery/index.js';
 import { NotFoundError, ValidationError } from '../../domain/index.js';
 
@@ -13,7 +16,10 @@ export function createSimulatorRouter(simulator: GuestDeviceSimulator): Router {
   router.get('/api/simulator/guests/:guest', (req: Request, res: Response, next: NextFunction) => {
     try {
       const guest = String(req.params.guest).trim();
-      const device = simulator.getDevice(guest);
+      const rawChannel = req.query.channel;
+      const channel =
+        typeof rawChannel === 'string' ? deliveryChannelSchema.parse(rawChannel) : undefined;
+      const device = simulator.getDevice(guest, channel);
       if (!device) {
         throw new NotFoundError(`Simulated device not found for guest "${guest}"`);
       }
@@ -30,7 +36,12 @@ export function createSimulatorRouter(simulator: GuestDeviceSimulator): Router {
         throw new ValidationError('guest path parameter is required');
       }
       const parsed = updateGuestDeviceSchema.parse(req.body);
-      const updated = simulator.setDeviceState(guest, parsed.mode, parsed.simulatedLatencyMs);
+      const updated = simulator.setDeviceState(
+        guest,
+        parsed.mode,
+        parsed.simulatedLatencyMs,
+        parsed.channel
+      );
       res.status(200).json(updated);
     } catch (error) {
       next(error);

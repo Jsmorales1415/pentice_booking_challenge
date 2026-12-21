@@ -1,7 +1,10 @@
 import type {
   BookingRecord,
+  ChangeContactRequest,
+  ChangeContactResponse,
   CreateBookingRequest,
   CreateBookingResponse,
+  DeliveryChannelType,
   DeliveryEvent,
   DeliveryRecord,
   GuestDeviceMode,
@@ -44,6 +47,19 @@ export function createBooking(input: CreateBookingRequest): Promise<ApiResult<Cr
   });
 }
 
+export function changeBookingContact(
+  reservationId: string,
+  input: ChangeContactRequest
+): Promise<ApiResult<ChangeContactResponse>> {
+  return requestJson<ChangeContactResponse>(
+    `/bookings/${encodeURIComponent(reservationId.trim())}/contact`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }
+  );
+}
+
 export function lookupBookingByCode(code: string): Promise<ApiResult<BookingRecord>> {
   return requestJson<BookingRecord>(`/${encodeURIComponent(code.trim())}`);
 }
@@ -53,10 +69,16 @@ export async function listDeliveries(): Promise<DeliveryRecord[]> {
   return res.data.deliveries;
 }
 
-export async function acknowledgeDelivery(deliveryId: string): Promise<DeliveryRecord> {
+export async function acknowledgeDelivery(
+  deliveryId: string,
+  contactVersion?: number
+): Promise<DeliveryRecord> {
   const res = await requestJson<DeliveryRecord>(
     `/api/deliveries/${encodeURIComponent(deliveryId)}/ack`,
-    { method: 'POST' }
+    {
+      method: 'POST',
+      body: JSON.stringify(contactVersion !== undefined ? { contactVersion } : {}),
+    }
   );
   return res.data;
 }
@@ -76,13 +98,14 @@ export async function listGuestDevices(): Promise<GuestDeviceState[]> {
 
 export async function updateGuestDeviceMode(
   guest: string,
-  mode: GuestDeviceMode
+  mode: GuestDeviceMode,
+  channel?: DeliveryChannelType
 ): Promise<GuestDeviceState> {
   const res = await requestJson<GuestDeviceState>(
     `/api/simulator/guests/${encodeURIComponent(guest.trim())}`,
     {
       method: 'PUT',
-      body: JSON.stringify({ mode }),
+      body: JSON.stringify({ mode, ...(channel ? { channel } : {}) }),
     }
   );
   return res.data;

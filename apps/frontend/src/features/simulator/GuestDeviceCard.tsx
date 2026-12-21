@@ -18,14 +18,17 @@ const MODES: { value: GuestDeviceMode; label: string }[] = [
 
 export function GuestDeviceCard({ device, onSelectCode, onRefresh }: GuestDeviceCardProps) {
   async function handleModeChange(mode: GuestDeviceMode) {
-    await updateGuestDeviceMode(device.guest, mode);
+    await updateGuestDeviceMode(device.guest, mode, device.channel);
     onRefresh();
   }
 
   return (
     <div className="device-card">
       <div className="device-header">
-        <strong>{device.guest}</strong>
+        <div className="delivery-title">
+          <span className="channel-pill">{device.channel.toUpperCase()}</span>
+          <strong>{device.guest}</strong>
+        </div>
         <StatusBadge status={device.mode} />
       </div>
 
@@ -47,6 +50,13 @@ export function GuestDeviceCard({ device, onSelectCode, onRefresh }: GuestDevice
         onSelectCode={onSelectCode}
         onRefresh={onRefresh}
       />
+
+      {device.retractedDeliveries.length > 0 && (
+        <div className="retracted-note">
+          {device.retractedDeliveries.length} un-ACKed confirmation
+          {device.retractedDeliveries.length === 1 ? '' : 's'} retracted after contact redirect.
+        </div>
+      )}
     </div>
   );
 }

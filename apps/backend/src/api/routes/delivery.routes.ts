@@ -1,4 +1,5 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
+import { acknowledgeDeliverySchema } from '@booking-challenge/shared';
 import type { BookingService } from '../../services/index.js';
 
 export function createDeliveryRouter(bookingService: BookingService): Router {
@@ -26,7 +27,11 @@ export function createDeliveryRouter(bookingService: BookingService): Router {
     '/api/deliveries/:deliveryId/ack',
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const delivery = await bookingService.acknowledgeDelivery(String(req.params.deliveryId));
+        const parsed = acknowledgeDeliverySchema.parse(req.body);
+        const delivery = await bookingService.acknowledgeDelivery(
+          String(req.params.deliveryId),
+          parsed?.contactVersion
+        );
         res.status(200).json(delivery);
       } catch (error) {
         next(error);

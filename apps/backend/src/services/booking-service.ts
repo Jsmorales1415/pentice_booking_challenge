@@ -1,7 +1,9 @@
 import type {
   BookingRecord,
+  ChangeContactResponse,
   CreateBookingRequest,
   CreateBookingResponse,
+  DeliveryChannelType,
   DeliveryRecord,
 } from '@booking-challenge/shared';
 import type { DeliveryWorker } from '../delivery/index.js';
@@ -29,8 +31,9 @@ export class BookingService {
         deliveryId: delivery.deliveryId,
         reservationId: booking.reservationId,
         guest: booking.guest,
+        channel: booking.channel,
         delivery,
-        summary: `Booking ${booking.reservationId} accepted for ${booking.guest}; out-of-band delivery queued`,
+        summary: `Booking ${booking.reservationId} accepted for ${booking.channel.toUpperCase()} (${booking.guest}); out-of-band delivery queued`,
       });
 
       this.deliveryWorker.enqueue(delivery.deliveryId);
@@ -40,6 +43,8 @@ export class BookingService {
         body: {
           reservationId: booking.reservationId,
           guest: booking.guest,
+          channel: booking.channel,
+          contactVersion: booking.contactVersion,
           deliveryId: delivery.deliveryId,
           status: delivery.status,
           idempotentReplay: false,
@@ -53,11 +58,51 @@ export class BookingService {
       body: {
         reservationId: booking.reservationId,
         guest: booking.guest,
+        channel: booking.channel,
+        contactVersion: booking.contactVersion,
         deliveryId: delivery.deliveryId,
         status: delivery.status,
         idempotentReplay: true,
         message: 'Booking already registered; duplicate confirmation suppressed.',
       },
+    };
+  }
+
+  async changeBookingContact(
+    reservationId: string,
+    input: { guest: string; channel: DeliveryChannelType }
+  ): Promise<ChangeContactResponse> {
+    const result = await this.store.updateBookingContact(reservationId, input);
+
+    if (result.redirected) {
+      this.eventBus.emit('booking.contact.changed', {
+        deliveryId: result.delivery.deliveryId,
+        reservationId: result.booking.reservationId,
+        guest: result.booking.guest,
+        channel: result.booking.channel,
+        delivery: result.delivery,
+        summary: `Redirected ${result.booking.reservationId} from ${result.previousChannel.toUpperCase()} (${result.previousGuest}) to ${result.booking.channel.toUpperCase()} (${result.booking.guest}) [v${result.booking.contactVersion}]`,
+      });
+
+      this.deliveryWorker.redirectDelivery(
+        result.delivery.deliveryId,
+        result.previousChannel,
+        result.previousGuest,
+        result.booking.contactVersion
+      );
+    }
+
+    return {
+      reservationId: result.booking.reservationId,
+      guest: result.booking.guest,
+      channel: result.booking.channel,
+      contactVersion: result.booking.contactVersion,
+      deliveryId: result.delivery.deliveryId,
+      status: result.delivery.status,
+      redirected: result.redirected,
+      message: result.redirected
+        ? 'Contact updated; delivery redirected to the new contact only.'
+        : 'Contact unchanged; existing delivery remains active.',
     };
   }
 
@@ -81,8 +126,11 @@ export class BookingService {
     return delivery;
   }
 
-  async acknowledgeDelivery(deliveryId: string): Promise<DeliveryRecord> {
-    const delivery = await this.deliveryWorker.acknowledgeDelivery(deliveryId);
+  async acknowledgeDelivery(
+    deliveryId: string,
+    contactVersion?: number
+  ): Promise<DeliveryRecord> {
+    const delivery = await this.deliveryWorker.acknowledgeDelivery(deliveryId, contactVersion);
     if (!delivery) {
       throw new NotFoundError(`Delivery "${deliveryId}" not found`);
     }

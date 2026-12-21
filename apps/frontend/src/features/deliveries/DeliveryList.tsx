@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { DeliveryRecord } from '@booking-challenge/shared';
 import { acknowledgeDelivery, retryDelivery } from '../../api';
+import { ChangeContactForm } from './ChangeContactForm';
 import { DeliveryAttemptTimeline } from './DeliveryAttemptTimeline';
 import { StatusBadge } from './StatusBadge';
 
@@ -11,14 +12,15 @@ interface DeliveryListProps {
 
 export function DeliveryList({ deliveries, onRefresh }: DeliveryListProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   async function handleRetry(deliveryId: string) {
     await retryDelivery(deliveryId);
     onRefresh();
   }
 
-  async function handleAck(deliveryId: string) {
-    await acknowledgeDelivery(deliveryId);
+  async function handleAck(delivery: DeliveryRecord) {
+    await acknowledgeDelivery(delivery.deliveryId, delivery.contactVersion);
     onRefresh();
   }
 
@@ -37,12 +39,16 @@ export function DeliveryList({ deliveries, onRefresh }: DeliveryListProps) {
         <div className="delivery-list">
           {deliveries.map((delivery) => {
             const isExpanded = expandedId === delivery.deliveryId;
+            const isEditing = editingId === delivery.deliveryId && delivery.status !== 'DELIVERED';
             return (
               <div key={delivery.deliveryId} className="delivery-row">
                 <div className="delivery-summary">
                   <div>
                     <div className="delivery-title">
                       <strong>{delivery.reservationId}</strong>
+                      <span className="channel-pill">
+                        {delivery.channel.toUpperCase()} v{delivery.contactVersion}
+                      </span>
                       <span className="muted">{delivery.guest}</span>
                       <StatusBadge status={delivery.status} />
                       {delivery.stalled && delivery.status !== 'DELIVERED' && (
@@ -51,6 +57,9 @@ export function DeliveryList({ deliveries, onRefresh }: DeliveryListProps) {
                     </div>
                     <div className="delivery-meta">
                       <span>Attempts: {delivery.attempts.length}</span>
+                      {delivery.contactHistory.length > 0 && (
+                        <span>Redirected {delivery.contactHistory.length}x</span>
+                      )}
                       {delivery.nextRetryAt && delivery.status !== 'DELIVERED' && (
                         <span>
                           Next retry: {new Date(delivery.nextRetryAt).toLocaleTimeString()}
@@ -70,6 +79,15 @@ export function DeliveryList({ deliveries, onRefresh }: DeliveryListProps) {
                         <button
                           type="button"
                           className="btn-small"
+                          onClick={() =>
+                            setEditingId(isEditing ? null : delivery.deliveryId)
+                          }
+                        >
+                          Change Contact
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-small"
                           onClick={() => void handleRetry(delivery.deliveryId)}
                         >
                           Retry Now
@@ -77,7 +95,7 @@ export function DeliveryList({ deliveries, onRefresh }: DeliveryListProps) {
                         <button
                           type="button"
                           className="btn-small"
-                          onClick={() => void handleAck(delivery.deliveryId)}
+                          onClick={() => void handleAck(delivery)}
                         >
                           Force ACK
                         </button>
@@ -92,6 +110,19 @@ export function DeliveryList({ deliveries, onRefresh }: DeliveryListProps) {
                     </button>
                   </div>
                 </div>
+
+                {isEditing && (
+                  <ChangeContactForm
+                    reservationId={delivery.reservationId}
+                    currentChannel={delivery.channel}
+                    currentGuest={delivery.guest}
+                    onUpdated={() => {
+                      setEditingId(null);
+                      onRefresh();
+                    }}
+                    onCancel={() => setEditingId(null)}
+                  />
+                )}
 
                 {isExpanded && <DeliveryAttemptTimeline attempts={delivery.attempts} />}
               </div>

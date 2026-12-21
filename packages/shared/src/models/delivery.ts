@@ -1,9 +1,20 @@
+import type { DeliveryChannelType } from '../constants.js';
+import type { ContactHistoryEntry } from './booking.js';
+
 export type DeliveryStatus = 'PENDING' | 'IN_FLIGHT' | 'DELIVERED';
 
-export type DeliveryAttemptOutcome = 'ACKED' | 'FAILED' | 'TIMEOUT' | 'AWAITING_MANUAL_ACK';
+export type DeliveryAttemptOutcome =
+  | 'ACKED'
+  | 'FAILED'
+  | 'TIMEOUT'
+  | 'AWAITING_MANUAL_ACK'
+  | 'CANCELLED';
 
 export interface DeliveryAttempt {
   attemptNumber: number;
+  channel: DeliveryChannelType;
+  guest: string;
+  contactVersion: number;
   startedAt: string;
   finishedAt: string;
   outcome: DeliveryAttemptOutcome;
@@ -16,6 +27,8 @@ export interface DeliveryPayload {
   confirmationCode: string;
   reservationId: string;
   guest: string;
+  channel: DeliveryChannelType;
+  contactVersion: number;
 }
 
 export interface DeliveryRecord {
@@ -23,6 +36,9 @@ export interface DeliveryRecord {
   reservationId: string;
   confirmationCode: string;
   guest: string;
+  channel: DeliveryChannelType;
+  contactVersion: number;
+  contactHistory: ContactHistoryEntry[];
   status: DeliveryStatus;
   attempts: DeliveryAttempt[];
   nextRetryAt: string | null;

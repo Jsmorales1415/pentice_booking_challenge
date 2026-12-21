@@ -1,5 +1,6 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import {
+  changeContactSchema,
   confirmationCodeParamSchema,
   createBookingSchema,
 } from '@booking-challenge/shared';
@@ -17,6 +18,20 @@ export function createBookingPostRouter(bookingService: BookingService): Router 
       next(error);
     }
   });
+
+  router.patch(
+    '/bookings/:reservationId/contact',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const reservationId = String(req.params.reservationId).trim();
+        const parsed = changeContactSchema.parse(req.body);
+        const result = await bookingService.changeBookingContact(reservationId, parsed);
+        res.status(200).json(result);
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
 
   return router;
 }

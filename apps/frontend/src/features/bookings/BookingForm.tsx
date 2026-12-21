@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import type { CreateBookingResponse } from '@booking-challenge/shared';
+import type { CreateBookingResponse, DeliveryChannelType } from '@booking-challenge/shared';
 import { createBooking, type ApiResult } from '../../api';
 
 interface BookingFormProps {
@@ -8,10 +8,20 @@ interface BookingFormProps {
 
 export function BookingForm({ onSubmitted }: BookingFormProps) {
   const [reservationId, setReservationId] = useState('R123');
+  const [channel, setChannel] = useState<DeliveryChannelType>('email');
   const [guest, setGuest] = useState('ana@example.com');
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<ApiResult<CreateBookingResponse> | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  function handleChannelChange(nextChannel: DeliveryChannelType) {
+    setChannel(nextChannel);
+    if (nextChannel === 'sms' && guest.includes('@')) {
+      setGuest('+15551234567');
+    } else if (nextChannel === 'email' && !guest.includes('@')) {
+      setGuest('ana@example.com');
+    }
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -19,7 +29,7 @@ export function BookingForm({ onSubmitted }: BookingFormProps) {
     setError(null);
 
     try {
-      const response = await createBooking({ reservationId, guest });
+      const response = await createBooking({ reservationId, guest, channel });
       setResult(response);
       onSubmitted();
     } catch (err) {
@@ -43,7 +53,7 @@ export function BookingForm({ onSubmitted }: BookingFormProps) {
         </button>
       </div>
       <p className="hint">
-        Confirmation code is generated asynchronously and delivered out-of-band — never returned in this HTTP response.
+        Choose Email or SMS delivery. Confirmation codes are delivered out-of-band — never returned in this HTTP response.
       </p>
 
       <form onSubmit={handleSubmit} className="form-grid">
@@ -57,11 +67,21 @@ export function BookingForm({ onSubmitted }: BookingFormProps) {
           />
         </label>
         <label>
-          <span>Guest Contact</span>
+          <span>Channel</span>
+          <select
+            value={channel}
+            onChange={(e) => handleChannelChange(e.target.value as DeliveryChannelType)}
+          >
+            <option value="email">Email</option>
+            <option value="sms">SMS</option>
+          </select>
+        </label>
+        <label className="full-width">
+          <span>{channel === 'sms' ? 'Guest Phone (SMS)' : 'Guest Email'}</span>
           <input
             value={guest}
             onChange={(e) => setGuest(e.target.value)}
-            placeholder="ana@example.com"
+            placeholder={channel === 'sms' ? '+15551234567' : 'ana@example.com'}
             required
           />
         </label>

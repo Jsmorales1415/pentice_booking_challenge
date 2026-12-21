@@ -9,11 +9,11 @@ interface GuestInboxListProps {
 
 export function GuestInboxList({ inbox, onSelectCode, onRefresh }: GuestInboxListProps) {
   if (inbox.length === 0) {
-    return <p className="muted">Inbox empty — no confirmations delivered yet.</p>;
+    return <p className="muted">Inbox empty — no active confirmations delivered.</p>;
   }
 
-  async function handleAck(deliveryId: string) {
-    await acknowledgeDelivery(deliveryId);
+  async function handleAck(item: GuestInboxItem) {
+    await acknowledgeDelivery(item.deliveryId, item.contactVersion);
     onRefresh();
   }
 
@@ -33,6 +33,9 @@ export function GuestInboxList({ inbox, onSelectCode, onRefresh }: GuestInboxLis
             <div>
               <div>
                 <strong>{item.reservationId}</strong>
+                <span className="channel-pill">
+                  {item.channel.toUpperCase()} v{item.contactVersion}
+                </span>
                 {item.duplicateAttemptsSuppressed > 0 && (
                   <span className="dedupe-pill">
                     {item.duplicateAttemptsSuppressed} duplicate
@@ -52,7 +55,7 @@ export function GuestInboxList({ inbox, onSelectCode, onRefresh }: GuestInboxLis
               <button
                 type="button"
                 className="btn-primary btn-small"
-                onClick={() => void handleAck(item.deliveryId)}
+                onClick={() => void handleAck(item)}
               >
                 Acknowledge
               </button>

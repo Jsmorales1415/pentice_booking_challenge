@@ -44,9 +44,23 @@ export function buildOpenApiSpec(port: number) {
             content: {
               'application/json': {
                 schema: { $ref: '#/components/schemas/CreateBookingRequest' },
-                example: {
-                  reservationId: 'R123',
-                  guest: 'ana@example.com',
+                examples: {
+                  emailBooking: {
+                    summary: 'Email confirmation (default or explicit)',
+                    value: {
+                      reservationId: 'R123',
+                      guest: 'ana@example.com',
+                      channel: 'email',
+                    },
+                  },
+                  smsBooking: {
+                    summary: 'SMS confirmation',
+                    value: {
+                      reservationId: 'R124',
+                      guest: '+15551234567',
+                      channel: 'sms',
+                    },
+                  },
                 },
               },
             },
@@ -78,6 +92,74 @@ export function buildOpenApiSpec(port: number) {
             },
             '409': {
               description: 'reservationId already exists for a different guest',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ErrorResponse' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/bookings/{reservationId}/contact': {
+        patch: {
+          tags: ['Core Booking API'],
+          summary: 'Change guest contact/channel before acknowledgement',
+          description:
+            'Atomically updates the booking and outbox target to a new email or SMS contact before acknowledgement, increments contactVersion, cancels/aborts in-flight or scheduled attempts to the old contact, and delivers only to the new contact. Returns 409 if already acknowledged.',
+          parameters: [
+            {
+              name: 'reservationId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', example: 'R123' },
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/ChangeContactRequest' },
+                examples: {
+                  switchToSms: {
+                    summary: 'Redirect delivery to SMS',
+                    value: { guest: '+15551234567', channel: 'sms' },
+                  },
+                  switchToEmail: {
+                    summary: 'Redirect delivery to a new email',
+                    value: { guest: 'ana.new@example.com', channel: 'email' },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'Contact updated and delivery redirected',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ChangeContactResponse' },
+                },
+              },
+            },
+            '400': {
+              description: 'Invalid contact format for channel',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ErrorResponse' },
+                },
+              },
+            },
+            '404': {
+              description: 'Reservation not found',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ErrorResponse' },
+                },
+              },
+            },
+            '409': {
+              description: 'Confirmation already acknowledged; contact cannot be redirected',
               content: {
                 'application/json': {
                   schema: { $ref: '#/components/schemas/ErrorResponse' },
@@ -392,6 +474,12 @@ export function buildOpenApiSpec(port: number) {
           properties: {
             reservationId: { type: 'string', example: 'R123' },
             guest: { type: 'string', example: 'ana@example.com' },
+            channel: {
+              type: 'string',
+              enum: ['email', 'sms'],
+              description: 'Optional; inferred from guest format if omitted',
+              example: 'email',
+            },
           },
         },
         CreateBookingResponse: {
@@ -399,6 +487,8 @@ export function buildOpenApiSpec(port: number) {
           properties: {
             reservationId: { type: 'string', example: 'R123' },
             guest: { type: 'string', example: 'ana@example.com' },
+            channel: { type: 'string', enum: ['email', 'sms'] },
+            contactVersion: { type: 'integer', example: 1 },
             deliveryId: { type: 'string', example: 'del_2b7b1f0a-...' },
             status: { type: 'string', enum: ['PENDING', 'IN_FLIGHT', 'DELIVERED'] },
             idempotentReplay: { type: 'boolean', example: false },
@@ -406,6 +496,31 @@ export function buildOpenApiSpec(port: number) {
               type: 'string',
               example: 'Booking accepted; confirmation will be delivered out-of-band.',
             },
+          },
+        },
+        ChangeContactRequest: {
+          type: 'object',
+          required: ['guest'],
+          properties: {
+            guest: { type: 'string', example: '+15551234567' },
+            channel: {
+              type: 'string',
+              enum: ['email', 'sms'],
+              description: 'Optional; inferred from guest format if omitted',
+            },
+          },
+        },
+        ChangeContactResponse: {
+          type: 'object',
+          properties: {
+            reservationId: { type: 'string', example: 'R123' },
+            guest: { type: 'string', example: '+15551234567' },
+            channel: { type: 'string', enum: ['email', 'sms'] },
+            contactVersion: { type: 'integer', example: 2 },
+            deliveryId: { type: 'string' },
+            status: { type: 'string', enum: ['PENDING', 'IN_FLIGHT', 'DELIVERED'] },
+            redirected: { type: 'boolean', example: true },
+            message: { type: 'string' },
           },
         },
         BookingRecord: {
@@ -485,6 +600,11 @@ export function buildOpenApiSpec(port: number) {
             mode: {
               type: 'string',
               enum: ['ONLINE', 'OFFLINE', 'DROP_NEXT_ACK', 'MANUAL_ACK'],
+            },
+            channel: {
+              type: 'string',
+              enum: ['email', 'sms'],
+              description: 'Optional; inferred from guest format if omitted',
             },
             simulatedLatencyMs: { type: 'integer', minimum: 0, maximum: 10000 },
           },
